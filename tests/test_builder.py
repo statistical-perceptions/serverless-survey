@@ -73,6 +73,33 @@ class TestSetPassThrough:
             q["next_question_url"] = next_url
         return q
 
+    @pytest.mark.parametrize("second_id", ["Team A", "team-a", "Te/am A"])
+    def test_duplicate_question_ids(self, second_id):
+        config = [self._q("Team A"), dict(self._q(second_id), out_html_file="other")]
+        with pytest.raises(ValueError, match="Duplicate question_id.*team-a"):
+            set_pass_through(config)
+
+    def test_explicit_output_collides_with_default(self):
+        config = [self._q("team-a"), dict(self._q("second"), out_html_file="Team A")]
+        with pytest.raises(ValueError, match=r"Duplicate output file.*team-a\.html"):
+            set_pass_through(config)
+
+    def test_duplicate_pretty_paths_after_expanding_shared_settings(self):
+        config = expand_shared_params({
+            "shared": {"pretty_url": True},
+            "unique": [
+                {"question_id": "first", "out_html_file": "My Page"},
+                {"question_id": "second", "out_html_file": "my-page.html"},
+            ],
+        })
+        with pytest.raises(ValueError, match=r"Duplicate output file.*my-page.*index\.html.*1 and 2"):
+            set_pass_through(config)
+        assert all("pass_through_vars" not in q for q in config)
+
+    def test_distinct_pretty_and_flat_paths(self):
+        config = [self._q("first"), dict(self._q("second"), out_html_file="first", pretty_url=True)]
+        assert len(set_pass_through(config)) == 2
+
     def test_id_always_in_pass_through(self):
         result = set_pass_through([self._q("q1", next_url="https://qualtrics.com/done")])
         assert "id" in result[0]["pass_through_vars"]

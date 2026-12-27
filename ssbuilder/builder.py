@@ -56,6 +56,16 @@ instructions_template = {'log': instruction_template_log,
                          'blank': ''}
 
 
+def _normalize_question_id(question_id):
+    return question_id.replace('/', '').replace(' ', '-').lower()
+
+
+def _output_path(filename, pretty_url):
+    if pretty_url:
+        return os.path.join(filename[:-5], 'index.html')
+    return filename
+
+
 def make_question_page(question_id, figure_type='NormalCurveSlider', figure_values=None,
                        page_title='Normal Curve Question',
                        question_text='Move the slider',
@@ -128,7 +138,7 @@ def make_question_page(question_id, figure_type='NormalCurveSlider', figure_valu
     if debug:
         click.echo('building page')
     # validate the question id done into something that can work
-    question_id = question_id.replace('/', '').replace(' ', '-').lower()
+    question_id = _normalize_question_id(question_id)
 
     #     ensure file name is valid
     out_html_file = get_file_name(out_html_file=out_html_file, question_id =question_id)
@@ -257,11 +267,7 @@ def make_question_page(question_id, figure_type='NormalCurveSlider', figure_valu
     page_html = page_template.format(**page_info)
 
     # format the final path
-    if pretty_url:
-        subdir = out_html_file[:-5]
-        out_html_file = os.path.join(subdir, 'index.html')
-    else:
-        out_html_file = os.path.join(out_html_file)
+    out_html_file = _output_path(out_html_file, pretty_url)
 
     # prepend out directory if provded
     if out_rel_path:
@@ -294,6 +300,30 @@ def make_question_page(question_id, figure_type='NormalCurveSlider', figure_valu
     instructions = instructions_template[instructions_type].format(**settings_vars)
     return instructions
 
+
+def _validate_questions(questions):
+    """Reject collisions before indexing questions or writing any pages."""
+    ids = {}
+    paths = {}
+    for index, question in enumerate(questions, start=1):
+        question_id = _normalize_question_id(question['question_id'])
+        if question_id in ids:
+            raise ValueError(
+                f"Duplicate question_id {question_id!r} in questions {ids[question_id]} and {index}"
+            )
+        ids[question_id] = index
+
+        filename = get_file_name(
+            question_id=question_id, out_html_file=question.get('out_html_file')
+        )
+        path = _output_path(filename, question.get('pretty_url', False))
+        if path in paths:
+            raise ValueError(
+                f"Duplicate output file {path!r} in questions {paths[path]} and {index}"
+            )
+        paths[path] = index
+
+
 def set_pass_through(config_dict_list,
                      study_default_pt_vars=['id'], debug=False):
     '''
@@ -305,10 +335,17 @@ def set_pass_through(config_dict_list,
         dictionary with parameters of the page builder as keys
     study_default_pt_vars : list
         list of variables that all questions pass through
+
+    Raises
+    ------
+    ValueError
+        If two questions share a normalized ID or output path.
     '''
     if debug:
         click.echo('pass through')
     
+    _validate_questions(config_dict_list)
+
     # note in this function we rely on that dictionaries are not copied
     # set question_id as keys for better indexing
     conf_qid = {d['question_id']: d for d in config_dict_list}
